@@ -1,0 +1,5 @@
+# pfwd defaults, read by lib/config.sh
+registry: ~/.config/pfwd/registry.json
+default_proto: tcp
+port_min: 1024
+port_max: 65535
