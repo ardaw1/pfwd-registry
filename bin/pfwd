@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PFWD_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/config.sh
+. "${PFWD_ROOT}/lib/config.sh"
+# shellcheck source=../lib/registry.sh
+. "${PFWD_ROOT}/lib/registry.sh"
+
+usage() {
+  cat <<'EOF'
+pfwd - local port forward registry
+
+usage: pfwd <command> [options]
+
+commands:
+  init                              create the registry file
+  add --name N --local P --remote P [--host H] [--proto P]
+  rm --name N                       drop a forward
+  list                              print registered forwards
+  check                             validate names and ports
+EOF
+}
+
+die() {
+  printf 'pfwd: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+is_port() {
+  case "$1" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+
+cmd_add() {
+  local name="" local_port="" remote_port="" host="" proto=""
+  local port_min port_max
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --name) [ "$#" -ge 2 ] || die "missing value for --name" 2; name="$2"; shift 2 ;;
+      --local) [ "$#" -ge 2 ] || die "missing value for --local" 2; local_port="$2"; shift 2 ;;
+      --remote) [ "$#" -ge 2 ] || die "missing value for --remote" 2; remote_port="$2"; shift 2 ;;
+      --host) [ "$#" -ge 2 ] || die "missing value for --host" 2; host="$2"; shift 2 ;;
+      --proto) [ "$#" -ge 2 ] || die "missing value for --proto" 2; proto="$2"; shift 2 ;;
+      *) die "unknown option: $1" 2 ;;
+    esac
+  done
+  [ -n "${name}" ] || die "add requires --name" 2
+  [ -n "${local_port}" ] || die "add requires --local" 2
+  [ -n "${remote_port}" ] || die "add requires --remote" 2
+  host="${host:-127.0.0.1}"
+  proto="${proto:-$(config_get default_proto tcp)}"
+  is_port "${local_port}" || die "invalid local port: ${local_port}" 2
+  is_port "${remote_port}" || die "invalid remote port: ${remote_port}" 2
+  port_min="$(config_get port_min 1024)"
+  port_max="$(config_get port_max 65535)"
+  if [ "${local_port}" -lt "${port_min}" ] || [ "${local_port}" -gt "${port_max}" ]; then
+    die "local port ${local_port} outside ${port_min}-${port_max}" 2
+  fi
+  registry_init
+  registry_load
+  if name_taken "${name}"; then
+    die "name already registered: ${name}" 3
+  fi
+  if local_port_taken "${local_port}"; then
+    die "local port already registered: ${local_port}" 3
+  fi
+  registry_add "${name}" "${local_port}" "${host}" "${remote_port}" "${proto}"
+  printf 'added %s -> %s:%s (local %s)\n' "${name}" "${host}" "${remote_port}" "${local_port}"
+}
+
+cmd_rm() {
+  local name=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --name) [ "$#" -ge 2 ] || die "missing value for --name" 2; name="$2"; shift 2 ;;
+      *) die "unknown option: $1" 2 ;;
+    esac
+  done
+  [ -n "${name}" ] || die "rm requires --name" 2
+  registry_init
+  registry_load
+  if ! name_taken "${name}"; then
+    die "no such forward: ${name}" 3
+  fi
+  registry_remove "${name}"
+  printf 'removed %s\n' "${name}"
+}
+
+cmd_list() {
+  local row
+  registry_init
+  registry_load
+  if [ "${#REGISTRY_ROWS[@]}" -eq 0 ]; then
+    printf 'no forwards registered\n'
+    return 0
+  fi
+  printf '%-12s %-6s %-16s %-7s %s\n' NAME LOCAL HOST REMOTE PROTO
+  for row in "${REGISTRY_ROWS[@]}"; do
+    printf '%-12s %-6s %-16s %-7s %s\n' \
+      "$(entry_name "${row}")" "$(entry_field "${row}" local)" \
+      "$(entry_field "${row}" host)" "$(entry_field "${row}" remote)" \
+      "$(entry_field "${row}" proto)"
+  done
+}
+
+cmd_check() {
+  registry_init
+  registry_load
+  if registry_check; then
+    printf 'registry clean: %s\n' "$(registry_path)"
+    return 0
+  fi
+  return 1
+}
+
+main() {
+  [ "$#" -gt 0 ] || { usage >&2; exit 2; }
+  local cmd="$1"
+  shift
+  case "${cmd}" in
+    init) registry_init; printf 'registry: %s\n' "$(registry_path)" ;;
+    add) cmd_add "$@" ;;
+    rm|remove) cmd_rm "$@" ;;
+    list|ls) cmd_list ;;
+    check) cmd_check ;;
+    -h|--help|help) usage ;;
+    *) usage >&2; exit 2 ;;
+  esac
+}
+
+main "$@"
