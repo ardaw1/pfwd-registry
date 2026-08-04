@@ -1,4 +1,5 @@
 # pfwd defaults, read by lib/config.sh
+# override the file with PFWD_CONFIG, the path with PFWD_REGISTRY
 registry: ~/.config/pfwd/registry.json
 default_proto: tcp
 port_min: 1024
