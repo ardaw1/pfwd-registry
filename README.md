@@ -67,11 +67,13 @@ NAME         LOCAL  HOST             REMOTE  PROTO
 api          8080   127.0.0.1        3000    tcp
 ```
 
+## Registry format
+
+Entries sit under `forwards`, one object per line, so `grep` and `diff` stay
+useful. Ports are plain numbers, names and hosts are strings.
+
 ## Tests
 
 ```sh
 ./tests/run_tests.sh
 ```
-
-The suite drives the real CLI against a temporary registry and covers duplicate
-names, duplicate local ports, out-of-range ports, removal, and `check`.
